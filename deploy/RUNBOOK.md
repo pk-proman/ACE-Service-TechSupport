@@ -17,11 +17,15 @@ df -h / && free -h && docker network ls
 ```
 
 ## 1. Tools the server needs (once)
+This server runs other apps. `NEEDRESTART_MODE=l` only lists services that want a restart; without it,
+installing a package can restart other apps' services by itself.
 ```bash
-apt-get install -y python3-venv rsync git
+NEEDRESTART_MODE=l apt-get install -y python3-venv rsync git
 ```
+Name the exact Claude Code version: with an older Node.js, npm otherwise installs an old release.
+Do not upgrade Node.js for this; other apps use it.
 ```bash
-npm install -g @anthropic-ai/claude-code
+V=$(npm view @anthropic-ai/claude-code version) && npm install -g @anthropic-ai/claude-code@$V && claude --version
 ```
 
 ## 2. Install

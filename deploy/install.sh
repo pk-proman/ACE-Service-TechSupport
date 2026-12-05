@@ -34,7 +34,9 @@ say "check that the agent's user can start Claude"
 as_claude() { (cd /tmp && sudo -u aceclaude env HOME="$CH" PATH=/usr/local/bin:/usr/bin:/bin "$@"); }
 as_claude claude --version >/dev/null || die "aceclaude cannot run claude --version (is it installed under /root?)"
 HELP="$(as_claude claude --help)"
-case "$HELP" in *--restricted*) ;; *) die "this Claude Code is too old: it has no --restricted option";; esac
+for opt in --restricted --permission-prompts; do
+  case "$HELP" in *$opt*) ;; *) die "this Claude Code is too old: it has no $opt option (see RUNBOOK step 1)";; esac
+done
 
 say "program in $LIB"
 install -d -m 755 "$LIB" "$LIB/acetech" "$LIB/guide" "$LIB/deploy" "$VAR"
