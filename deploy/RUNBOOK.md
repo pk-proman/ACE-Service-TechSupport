@@ -49,15 +49,13 @@ sed -i "s/^ACE_TOKEN_ISSUED=.*/ACE_TOKEN_ISSUED=$(date +%F)/" /etc/ace-tech-supp
 ```
 
 ## 4. Connect to the Agent Hub
-1. In the Hub's `.env` (`/opt/proman-agents/agent-hub/.env`), add the agent's address (printed by the installer, without `http://` and port)
-   to `ALLOWED_AGENT_HOSTS`, keeping what is there. Then `docker compose up -d` in the Hub's folder.
-2. Only if the firewall is on (`ufw status`), let the Hub's network reach port 8089 (use the subnet of `proman_agents`):
-   `ufw allow from <subnet> to <agent address> port 8089 proto tcp`
-3. In the Hub, **Register agent** using `/var/lib/ace-tech-support/register.json`. The credential is the
-   `ACE_HUB_TOKEN` value in `/etc/ace-tech-support.env`.
-4. Put the ingest token the Hub shows once into `ACE_INGEST_TOKEN` in that file, then
-   `systemctl restart ace-tech-support`.
-5. The agent shows **Healthy** within a minute.
+Adds the agent's address to the Hub's `ALLOWED_AGENT_HOSTS` (restarting the Hub), registers the agent
+and saves the Hub's activity token. Nothing secret is printed.
+```bash
+bash /opt/ace-tech-support/deploy/register.sh
+```
+If the firewall is ever switched on, allow the `proman_agents` network to reach port 8089.
+The agent shows **Healthy** in the Hub within a minute.
 
 ## 5. Pilot (record results here)
 | # | Question | Agent's answer matches? |
