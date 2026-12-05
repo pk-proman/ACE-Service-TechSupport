@@ -24,22 +24,36 @@ class DeployTest(unittest.TestCase):
     def refresh(self, src, dest):
         return subprocess.run(["bash", os.path.join(DEPLOY, "refresh-code.sh"), src, dest], capture_output=True, text=True)
 
-    def test_refresh_excludes_secrets(self):
+    def commit(self, src):
+        for args in (["init", "-q"], ["add", "-f", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+            subprocess.run(["git", "-C", src, *args], check=True, capture_output=True)
+
+    def test_refresh_copies_committed_files_only(self):
         src, dest = os.path.join(self.tmp, "live"), os.path.join(self.tmp, "code")
         keep = ["backend/src/main.ts", "backend/prisma/migrations/1/migration.sql", "docs/USER-MANUAL.md"]
-        drop = ["backend/.env", "frontend/.env.local", ".git/config", "backend/node_modules/a/i.js", "backend/uploads/p.jpg",
-                "frontend/.next/x", "backend/dist/m.js", "secrets/id.pem", "x.key", "backups/db.dump", "serviceAccount.json"]
-        for p in keep + drop:
+        # committed by mistake: still refused
+        tracked_secrets = ["backend/.env", "secrets/id.pem", "x.key", "id_rsa", ".npmrc", "app-firebase-adminsdk-1.json",
+                           "serviceAccount.json", "CLAUDE.md", "backend/CLAUDE.md", ".claude/settings.json", ".mcp.json"]
+        for p in keep + tracked_secrets:
             put(os.path.join(src, p))
         os.symlink("/etc/hosts", os.path.join(src, "link"))
+        self.commit(src)
+        untracked = ["ecosystem.local.js", "frontend/.env.local", "backend/uploads/p.jpg", "backend/node_modules/a/i.js", "notes.txt"]
+        for p in untracked:
+            put(os.path.join(src, p))
         r = self.refresh(src, dest)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([p for p in keep if not os.path.exists(os.path.join(dest, p))], [])
-        self.assertEqual([p for p in drop + ["link"] if os.path.lexists(os.path.join(dest, p))], [])
+        self.assertEqual([p for p in tracked_secrets + untracked + ["link", ".git"] if os.path.lexists(os.path.join(dest, p))], [])
+        self.assertEqual(os.stat(dest).st_mode & 0o007, 0)
+        self.assertEqual(os.stat(os.path.join(dest, "docs", "USER-MANUAL.md")).st_mode & 0o027, 0)
+        self.assertEqual(self.refresh(src, dest).returncode, 0)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["code", "live"])
 
     def test_refresh_refuses_unsafe_destination(self):
         src = os.path.join(self.tmp, "live")
         put(os.path.join(src, "backend", "a"))
+        self.commit(src)
         put(os.path.join(self.tmp, "other", "precious"))
         for dest in ("/", "", os.path.join(self.tmp, "other")):
             self.assertNotEqual(self.refresh(src, dest).returncode, 0, dest)
@@ -48,7 +62,7 @@ class DeployTest(unittest.TestCase):
 
     def run_claude(self, *args):
         env = {"PATH": "/usr/bin:/bin", "ACE_CLAUDE_HOME": self.tmp, "ACE_PATH": self.tmp + ":/usr/bin:/bin",
-               "ANTHROPIC_API_KEY": "should-go"}
+               "ANTHROPIC_API_KEY": "should-go", "ACE_CODE_ROOT": self.tmp}
         return subprocess.run(["sh", os.path.join(DEPLOY, "run-claude"), *args], env=env, capture_output=True, text=True)
 
     def test_run_claude(self):
@@ -57,12 +71,25 @@ class DeployTest(unittest.TestCase):
         self.assertIn("token", r.stdout)
         put(os.path.join(self.tmp, ".claude-token"), "plan-token\n")
         put(os.path.join(self.tmp, ".ace-ro-dsn"), "postgresql://dsn\n")
+        r = self.run_claude("--check")
+        self.assertEqual(r.returncode, 1, "claude cannot start yet")
+        self.assertIn("Claude", r.stdout)
+        put(os.path.join(self.tmp, "claude"), '#!/bin/sh\nexit 0\n')
+        os.chmod(os.path.join(self.tmp, "claude"), 0o755)
         self.assertEqual(self.run_claude("--check").returncode, 0)
+        put(os.path.join(self.tmp, "claude"), '#!/bin/sh\npwd -P\n')
+        self.assertEqual(self.run_claude("-p").stdout.strip(), os.path.realpath(self.tmp))
         put(os.path.join(self.tmp, "claude"),
             '#!/bin/sh\necho "args=$* token=$CLAUDE_CODE_OAUTH_TOKEN dsn=$ACE_RO_DSN key=${ANTHROPIC_API_KEY:-none}"\n')
         os.chmod(os.path.join(self.tmp, "claude"), 0o755)
         r = self.run_claude("-p", "--x")
         self.assertEqual(r.stdout.strip(), "args=-p --x token=plan-token dsn=postgresql://dsn key=none", r.stderr)
+
+    def test_installer_checks_before_and_after(self):
+        with open(os.path.join(DEPLOY, "install.sh")) as f:
+            s = f.read()
+        for needed in ("import ensurepip", " git ", "claude --version", "--restricted", "has_column_privilege"):
+            self.assertIn(needed, s)
 
     def test_no_secrets_in_deploy_files(self):
         bad = re.compile(r"sk-ant-|Password@|postgres(ql)?://[^$\s]*:[^$@\s%]+@")

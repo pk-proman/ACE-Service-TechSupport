@@ -16,7 +16,10 @@ sudo -u postgres psql -l
 df -h / && free -h && docker network ls
 ```
 
-## 1. Claude Code on the server (once)
+## 1. Tools the server needs (once)
+```bash
+apt-get install -y python3-venv rsync git
+```
 ```bash
 npm install -g @anthropic-ai/claude-code
 ```
@@ -42,9 +45,9 @@ sed -i "s/^ACE_TOKEN_ISSUED=.*/ACE_TOKEN_ISSUED=$(date +%F)/" /etc/ace-tech-supp
 ```
 
 ## 4. Connect to the Agent Hub
-1. In the Hub's `.env`, add the agent's address (printed by the installer, without `http://` and port)
+1. In the Hub's `.env` (`/opt/proman-agents/agent-hub/.env`), add the agent's address (printed by the installer, without `http://` and port)
    to `ALLOWED_AGENT_HOSTS`, keeping what is there. Then `docker compose up -d` in the Hub's folder.
-2. If the firewall is on, let the Hub's network reach port 8089 (use the subnet of `proman_agents`):
+2. Only if the firewall is on (`ufw status`), let the Hub's network reach port 8089 (use the subnet of `proman_agents`):
    `ufw allow from <subnet> to <agent address> port 8089 proto tcp`
 3. In the Hub, **Register agent** using `/var/lib/ace-tech-support/register.json`. The credential is the
    `ACE_HUB_TOKEN` value in `/etc/ace-tech-support.env`.
@@ -68,7 +71,7 @@ sed -i "s/^ACE_TOKEN_ISSUED=.*/ACE_TOKEN_ISSUED=$(date +%F)/" /etc/ace-tech-supp
 | Is it running | `systemctl status ace-tech-support` |
 | Recent log | `journalctl -u ace-tech-support -n 50` |
 | Stop it | `systemctl disable --now ace-tech-support` |
-| Update the code copy now | `/usr/local/lib/ace-tech-support/deploy/refresh-code.sh /root/proman-edge-ace-prod /var/lib/ace-tech-support/code` |
+| Update the code copy now | `CODE_GROUP=aceclaude /usr/local/lib/ace-tech-support/deploy/refresh-code.sh /root/proman-edge-ace-prod /var/lib/ace-tech-support/code` |
 | After new tables are added to the portal | run `deploy/install.sh` again, and check new tables for secrets |
 
 ## Remove completely

@@ -3,18 +3,22 @@
 # the read-only database login, which the service itself cannot read.
 set -eu
 H="${ACE_CLAUDE_HOME:-/var/lib/aceclaude}"
+HOME="$H"
+PATH="${ACE_PATH:-/usr/local/bin:/usr/bin:/bin}"
+export HOME PATH
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
 if [ "${1:-}" = "--check" ]; then
   [ -s "$H/.claude-token" ] || { echo "the Claude login token is not saved yet"; exit 1; }
   [ -s "$H/.ace-ro-dsn" ] || { echo "the read-only database login is missing"; exit 1; }
+  (cd /tmp && claude --version) >/dev/null 2>&1 || { echo "Claude cannot be started by the aceclaude user"; exit 1; }
   exit 0
 fi
-unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
-HOME="$H"
-PATH="${ACE_PATH:-/usr/local/bin:/usr/bin:/bin}"
 CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \r\n' < "$H/.claude-token")"
 ACE_RO_DSN="$(tr -d '\r\n' < "$H/.ace-ro-dsn")"
-ACE_CODE_DIR=/var/lib/ace-tech-support/code
-export HOME PATH CLAUDE_CODE_OAUTH_TOKEN ACE_RO_DSN ACE_CODE_DIR
+ACE_CODE_DIR="${ACE_CODE_ROOT:-/var/lib/ace-tech-support/code}"
+export CLAUDE_CODE_OAUTH_TOKEN ACE_RO_DSN ACE_CODE_DIR
+# Only this user (and its group) can enter the code copy, so the folder is entered here.
+cd "$ACE_CODE_DIR" || { echo "the portal code copy is missing"; exit 1; }
 # The service cannot stop another user's process, so the time limit is enforced here too.
 if command -v timeout >/dev/null 2>&1; then
   exec timeout -k 10 960 claude "$@"

@@ -37,7 +37,7 @@ class GuardTest(unittest.TestCase):
             self.assertTrue(self.d("Read", file_path=path), path)
         self.assertTrue(self.d("Grep", pattern="x", path="/etc"))
         self.assertTrue(self.d("Grep", pattern="x", glob="../*"))
-        for pattern in ("/etc/*", "../*", "backend/../../*", "~/*"):
+        for pattern in ("/etc/*", "../*", "backend/../../*", "~/*", "{/etc/passwd,*}", "{*,~/x}"):
             self.assertTrue(self.d("Glob", pattern=pattern), pattern)
 
     def hook(self, stdin):

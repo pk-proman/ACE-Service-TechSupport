@@ -45,6 +45,8 @@ class RunnerTest(unittest.TestCase):
                             ("--permission-mode", "dontAsk"), ("--permission-prompts", "none")):
             self.assertEqual(argv[argv.index(flag) + 1], value)
         self.assertIn("--strict-mcp-config", argv)
+        self.assertIn("--restricted", argv)
+        self.assertNotIn("--setting-sources", argv)
         self.assertEqual(list(json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]), ["ace"])
 
     def test_guard_hook_fails_closed(self):
@@ -77,6 +79,21 @@ class RunnerTest(unittest.TestCase):
     def test_missing_command(self):
         self.config.claude_cmd = ["/nonexistent/claude"]
         self.assertEqual(self.ask().status, "failed")
+
+    def test_code_dir_the_service_cannot_enter(self):
+        self.config.code_dir = os.path.join(self.config.code_dir, "locked")  # the record file stays writable
+        os.mkdir(self.config.code_dir, 0o600)
+        self.addCleanup(os.chmod, self.config.code_dir, 0o700)
+        self.assertEqual(self.ask().status, "answered")
+
+    def test_redacts_keys_and_settings(self):
+        dirty = ('JWT_SECRET: "q9XfLm2pTs8vBn4k"\nSMTP_PASSWORD=Zz81!kkPq0\n'
+                 '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----')
+        clean = runner.redact(dirty)
+        for secret in ("q9XfLm2pTs8vBn4k", "Zz81!kkPq0", "MIIEvQIBADANBgkq"):
+            self.assertNotIn(secret, clean)
+        plain = "tokenVersion: 3. Passwords are stored as hashes. Check passwordHash, token and key columns."
+        self.assertEqual(runner.redact(plain), plain)
 
     def test_redaction(self):
         dirty = ("sk-ant-oat01-AbC_123-xyz postgres://u:pa55@h/db $2b$10$" + "a" * 53 + " Authorization: Bearer abc.def-123")

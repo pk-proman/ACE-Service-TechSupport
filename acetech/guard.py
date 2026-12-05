@@ -1,6 +1,7 @@
 """PreToolUse hook: only our query tool, and reading inside the code copy. Anything unclear is refused."""
 import json
 import os
+import re
 import sys
 from typing import Optional
 
@@ -21,7 +22,7 @@ def _path_problem(path: str, root: str) -> Optional[str]:
 
 
 def _pattern_problem(pattern: str) -> Optional[str]:
-    if pattern.startswith(("/", "~")) or ".." in pattern:
+    if pattern.startswith(("/", "~")) or ".." in pattern or re.search(r"[{,]\s*[/~]", pattern):
         return "File patterns must stay inside the portal code copy."
     return None
 

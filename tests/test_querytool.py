@@ -43,6 +43,24 @@ class QueryTest(unittest.TestCase):
         self.assertIn("error", self.q('update "Customer" set name=\'x\''))
         self.assertEqual(pg.psql("acetest", "-tA", sql='select count(*) from "Customer" where name=\'x\';').strip(), "0")
 
+    def test_grants_survive_a_missing_table_and_never_half_apply(self):
+        sql = open(os.path.join(pg.ROOT, "deploy", "readonly.sql")).read()
+        fixture = open(os.path.join(pg.ROOT, "tests", "fixtures", "portal.sql")).read()
+        dsn = pg.RO_DSN.replace("/acetest", "/acepartial")
+        def fresh():
+            pg.psql("postgres", sql="DROP DATABASE IF EXISTS acepartial WITH (FORCE); CREATE DATABASE acepartial;")
+            pg.psql("acepartial", sql=fixture + 'DROP TABLE "UserPushToken";')
+        fresh()
+        pg.psql("acepartial", "-v", "ro_password=test-only", sql=sql)
+        self.assertIn("error", run_query(dsn, 'select "passwordHash" from "User"'))
+        self.assertIn("error", run_query(dsn, 'select * from "PartnerApiKey"'))
+        self.assertEqual(run_query(dsn, 'select email from "User"')["rows"], [["a@x.in"]])
+        fresh()
+        self.assertIn("COMMIT;", sql)
+        with self.assertRaises(subprocess.CalledProcessError):
+            pg.psql("acepartial", "-v", "ro_password=test-only", sql=sql.replace("COMMIT;", "select 1/0;\nCOMMIT;"))
+        self.assertIn("error", run_query(dsn, 'select * from "Customer"'))
+
     def test_percent_sign_is_not_a_parameter(self):
         self.assertEqual(self.q('select count(*) from "Customer" where name like \'%1\'')["rows"], [[6]])
 

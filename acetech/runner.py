@@ -21,6 +21,9 @@ SCHEMA = {
 DROP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
             "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 SECRETS = (
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "[hidden private key]"),
+    (re.compile(r"""(?i)((?:secret|password|passwd|token|api_?key|private_?key)\w*["']?\s*[:=]\s*["']?)[^\s"',]{6,}"""),
+     r"\1[hidden]"),
     (re.compile(r"sk-ant-[A-Za-z0-9_\-]+"), "[hidden key]"),
     (re.compile(r"(\b[a-z][a-z0-9+.\-]*://[^:/@\s]+:)[^@\s]+@"), r"\1[hidden]@"),
     (re.compile(r"\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}"), "[hidden hash]"),
@@ -55,7 +58,7 @@ def _command(config: Config, session_id: Optional[str]) -> list:
         "-p", "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
         "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob,mcp__ace__query",
         "--permission-mode", "dontAsk", "--permission-prompts", "none",
-        "--setting-sources", "user", "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
+        "--restricted", "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
         "--settings", json.dumps(settings), "--append-system-prompt", guide,
     ]
     return command + ["--resume", session_id] if session_id else command
@@ -79,9 +82,11 @@ def _read(returncode: int, stdout: str, stderr: str) -> Answer:
 def ask(config: Config, prompt: str, session_id: Optional[str]) -> Answer:
     env = {k: v for k, v in os.environ.items() if k not in DROP_ENV}
     env["ACE_CODE_DIR"] = config.code_dir
+    # On the server only the Claude user may enter the code copy; run-claude changes into it itself.
+    cwd = config.code_dir if os.access(config.code_dir, os.X_OK) else None
     try:
         done = subprocess.run(_command(config, session_id), input=prompt, capture_output=True, text=True,
-                              cwd=config.code_dir, env=env, timeout=config.claude_timeout)
+                              cwd=cwd, env=env, timeout=config.claude_timeout)
         answer = _read(done.returncode, done.stdout, done.stderr)
     except subprocess.TimeoutExpired:
         answer = Answer("failed", "No answer after %s seconds, so the request was stopped." % config.claude_timeout)
