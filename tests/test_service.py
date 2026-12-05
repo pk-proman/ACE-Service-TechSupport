@@ -1,4 +1,4 @@
-import datetime, http.client, json, os, sys, tempfile, threading, unittest
+import datetime, http.client, json, logging, os, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from acetech.config import Config
 from acetech.runner import Answer
@@ -13,6 +13,8 @@ def serve(server):
 
 class ServiceTest(unittest.TestCase):
     def setUp(self):
+        logging.disable(logging.CRITICAL)  # expected failures are logged by the service
+        self.addCleanup(logging.disable, logging.NOTSET)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.config = Config.load({"ACE_OWNER_EMAIL": "o@x.in", "ACE_HUB_TOKEN": "hub-t", "ACE_CODE_DIR": d.name,

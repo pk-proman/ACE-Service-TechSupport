@@ -1,0 +1,22 @@
+#!/bin/sh
+# Root-owned. The service may run only this, as the user aceclaude. It supplies the plan token and
+# the read-only database login, which the service itself cannot read.
+set -eu
+H="${ACE_CLAUDE_HOME:-/var/lib/aceclaude}"
+if [ "${1:-}" = "--check" ]; then
+  [ -s "$H/.claude-token" ] || { echo "the Claude login token is not saved yet"; exit 1; }
+  [ -s "$H/.ace-ro-dsn" ] || { echo "the read-only database login is missing"; exit 1; }
+  exit 0
+fi
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
+HOME="$H"
+PATH="${ACE_PATH:-/usr/local/bin:/usr/bin:/bin}"
+CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \r\n' < "$H/.claude-token")"
+ACE_RO_DSN="$(tr -d '\r\n' < "$H/.ace-ro-dsn")"
+ACE_CODE_DIR=/var/lib/ace-tech-support/code
+export HOME PATH CLAUDE_CODE_OAUTH_TOKEN ACE_RO_DSN ACE_CODE_DIR
+# The service cannot stop another user's process, so the time limit is enforced here too.
+if command -v timeout >/dev/null 2>&1; then
+  exec timeout -k 10 960 claude "$@"
+fi
+exec claude "$@"

@@ -1,0 +1,22 @@
+[Unit]
+Description=ACE Tech Support agent
+After=network.target docker.service postgresql.service
+Wants=docker.service
+
+[Service]
+User=aceagent
+Group=aceagent
+EnvironmentFile=/etc/ace-tech-support.env
+WorkingDirectory=/usr/local/lib/ace-tech-support
+ExecStart=/usr/local/lib/ace-tech-support/venv/bin/python -m acetech.service
+Restart=on-failure
+RestartSec=10
+UMask=0077
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=2G
+CPUQuota=150%
+
+[Install]
+WantedBy=multi-user.target
