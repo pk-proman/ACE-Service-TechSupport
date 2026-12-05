@@ -18,6 +18,7 @@ class Config:
     claude_cmd: List[str]
     claude_timeout: int
     token_issued: Optional[datetime.date]
+    check_cmd: List[str]
 
     @classmethod
     def load(cls, env: Mapping[str, str]) -> "Config":
@@ -38,4 +39,5 @@ class Config:
             claude_cmd=shlex.split(env.get("ACE_CLAUDE_CMD", "claude")),
             claude_timeout=int(env.get("ACE_CLAUDE_TIMEOUT", "900")),
             token_issued=datetime.date.fromisoformat(issued) if issued else None,
+            check_cmd=shlex.split(env.get("ACE_CHECK_CMD", "")),
         )

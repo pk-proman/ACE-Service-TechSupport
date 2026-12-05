@@ -1,0 +1,35 @@
+{
+  "slug": "ace-tech-support",
+  "name": "ACE Tech Support",
+  "purpose": "Answers the owner's questions about service.promaninfi.com from live data and code, using Claude Code. Stage 1 cannot change anything.",
+  "owner": "Prashant Kumar",
+  "division": "ACE",
+  "invocation": "http",
+  "base_url": "__BASE_URL__",
+  "auth_type": "bearer",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "action": { "type": "string", "title": "Action", "enum": ["new", "reply", "status"], "default": "new", "description": "new = ask something; reply = answer or follow up; status = look at a request" },
+      "ref": { "type": "string", "title": "Reference", "maxLength": 20, "description": "For reply and status, e.g. ACE-0007" },
+      "title": { "type": "string", "title": "Title", "maxLength": 200, "description": "For new requests: one line" },
+      "body": { "type": "string", "title": "Details", "maxLength": 8000, "description": "Your question or reply" }
+    },
+    "required": ["action"],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ref": { "type": "string" },
+      "status": { "type": "string" },
+      "reply": { "type": ["string", "null"] },
+      "conversation": { "type": "array" }
+    },
+    "required": ["ref", "status"]
+  },
+  "approval_required": false,
+  "timeout_seconds": 3600,
+  "enabled": true,
+  "change_note": "Stage 1: questions only."
+}
