@@ -1,6 +1,6 @@
 # ACE Tech Support Agent: design
 
-Date: 2026-12-06. Status: waiting for approval.
+Date: 2026-12-06. Status: approved; stage 1 live. Section 4.3 changed and approved 2026-12-07.
 
 ## 1. What and why
 
@@ -70,26 +70,26 @@ so a changed proposal needs a new one.
 |---|---|
 | Question or data extract | Answered at once from read-only access |
 | Data fix | Shows affected rows before and after, the SQL and the undo → **approve** → backup, run, verify |
-| Report, feature, logic or database change | Plan → **approve** → built and tested, put on DEV, you check it → **approve** → backup, live, verify |
+| Report, feature, logic or database change | Written and test-built in an isolated container → you see the summary, files and build result → **approve** → put on DEV, you check it → **approve** → backup, live, verify |
 
-Data fixes may only update or insert, one transaction each. The run stops if the rows changed since
+Data fixes may only update or insert, one transaction each, at most 50 rows, on a fixed list of tables. Claude names the table, rows and new values; the fixed program writes the SQL. The affected rows are saved first as the backup. The run stops if the rows changed since
 you approved, or if the row count differs from the preview. Database structure changes go only
 through Prisma migrations in the code flow.
 
-### 4.3 Deploying
+### 4.3 Deploying (changed 2026-12-07, approved)
 
-- Claude commits on its own branch. The wrapper pushes it and puts it on DEV.
-- The app's scripts run with high rights, so the wrapper may run only a fixed copy of the deploy
-  command, kept outside the code copy. Changes to deploy scripts, process settings or environment
-  files are refused and left for you.
-- On the second approval the wrapper merges into whatever branch live is running and deploys with
-  the app's existing production script.
-- Others also deploy to this server. If the live branch moved since the DEV check, or DEV has
-  uncommitted work, the wrapper stops and tells you.
-- If the health check fails, the previous code is redeployed and you are told. A database change is
-  not undone automatically; the backup is kept for that.
-- Approved code runs with the app's own rights, so your second approval is a real review point.
-  The reply includes the list of changed files and a plain summary.
+The portal builds and runs as `root` on a shared server, so no new code runs there before you have
+seen it. Claude writes the change in a plain copy of the live code. It is test-built in a throwaway
+container with no network.
+
+- **Approval 1** puts it on DEV. DEV is borrowed: it must have nothing unsaved, and is switched back
+  with `restore` or after going live. A database migration applied to DEV is not undone.
+- **Approval 2** takes it live: only if live has not changed since the copy was made, only after the
+  change is saved to GitHub on its own `agent/ACE-…` branch (existing branches are never written),
+  and after a database backup. A failed build or health check restores the previous build.
+- A fixed root-owned program does the privileged steps. It builds the app itself, because the vendor's
+  script pulls from GitHub. Deploy scripts, process settings, environment files, package lists, sign-in
+  code and existing migrations cannot be changed by the agent. New migrations may only add.
 
 ## 5. Limits
 
