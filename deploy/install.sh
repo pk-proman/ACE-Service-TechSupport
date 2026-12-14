@@ -74,6 +74,15 @@ sudo -u postgres psql -tA -d "$PORTAL_DB" -c "SELECT 'WARNING: readable column '
    AND column_name ~* '(password|secret|token|otp|apikey|api_key|keyhash)'
    AND has_column_privilege('ace_tech_ro', format('%I.%I', table_schema, table_name), column_name, 'SELECT')"
 
+say "write login for approved data fixes on $PORTAL_DB"
+RWF="$VAR/state/rw-dsn"
+if [ ! -s "$RWF" ]; then RWPW="$(openssl rand -hex 24)"; else RWPW="$(sed -E 's#^.*://[^:]+:([^@]+)@.*$#\1#' "$RWF")"; fi
+{ printf "\\set rw_password '%s'\n" "$RWPW"; cat "$SRC/deploy/readwrite.sql"; } | sudo -u postgres psql -q -d "$PORTAL_DB" >/dev/null
+( umask 077; printf 'postgresql://ace_tech_rw:%s@127.0.0.1:5432/%s\n' "$RWPW" "$PORTAL_DB" > "$RWF" )
+chown aceagent:aceagent "$RWF"; chmod 600 "$RWF"
+# The Claude user must never be able to read it.
+if sudo -u aceclaude test -r "$RWF"; then die "aceclaude can read $RWF"; fi
+
 say "settings in $ENVF"
 if [ ! -f "$ENVF" ]; then
   ( umask 077; cat > "$ENVF" <<CONF
@@ -92,6 +101,7 @@ ACE_TOKEN_ISSUED=
 CONF
   )
 fi
+grep -q '^ACE_RW_DSN_FILE=' "$ENVF" || echo "ACE_RW_DSN_FILE=$RWF" >> "$ENVF"
 chown root:aceagent "$ENVF"; chmod 640 "$ENVF"
 
 say "service"

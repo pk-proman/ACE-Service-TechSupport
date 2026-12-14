@@ -3,15 +3,18 @@ import contextlib
 import json
 import sqlite3
 import time
-from typing import Optional
+from typing import Optional, Set
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS request (
   id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, title TEXT NOT NULL,
   run_id TEXT NOT NULL, session_id TEXT, pending TEXT NOT NULL,
-  conversation TEXT NOT NULL, updated_at REAL NOT NULL);
+  conversation TEXT NOT NULL, updated_at REAL NOT NULL, proposal TEXT);
 CREATE TABLE IF NOT EXISTS run (run_id TEXT PRIMARY KEY, request_id INTEGER NOT NULL, result TEXT);
 """
+
+
+_KEEP = object()
 
 
 def _ref(i: int) -> str:
@@ -29,6 +32,7 @@ def _as_dict(row) -> Optional[dict]:
     d = dict(row)
     d["ref"] = _ref(d.pop("id"))
     d["conversation"] = json.loads(d["conversation"])
+    d["proposal"] = json.loads(d["proposal"]) if d.get("proposal") else None
     return d
 
 
@@ -37,6 +41,8 @@ class Store:
         self.db_path = db_path
         with self._db() as db:
             db.executescript(SCHEMA)
+            if "proposal" not in [r[1] for r in db.execute("PRAGMA table_info(request)")]:
+                db.execute("ALTER TABLE request ADD COLUMN proposal TEXT")  # databases made by stage 1
             if "result" not in [r[1] for r in db.execute("PRAGMA table_info(run)")]:
                 db.execute("ALTER TABLE run ADD COLUMN result TEXT")  # databases made by stage 1
 
@@ -79,9 +85,9 @@ class Store:
     def add_reply(self, ref: str, run_id: str, body: str) -> None:
         with self._tx() as db:
             row = db.execute("SELECT * FROM request WHERE id=?", (_id(ref),)).fetchone()
-            if row is None or row["status"] in ("queued", "running"):
+            if row is None or row["status"] in ("queued", "running", "applying"):
                 raise ValueError("request %s cannot take a reply now" % ref)
-            self._append(db, row, "you", body, status="queued", run_id=run_id, pending=body)
+            self._append(db, row, "you", body, status="queued", run_id=run_id, pending=body, proposal=None)
             db.execute("INSERT INTO run (run_id, request_id) VALUES (?,?)", (run_id, row["id"]))
 
     def get(self, ref: str) -> Optional[dict]:
@@ -115,11 +121,36 @@ class Store:
             row = db.execute("SELECT result FROM run WHERE run_id=?", (run_id,)).fetchone()
         return json.loads(row["result"]) if row and row["result"] else None
 
-    def finish(self, ref: str, status: str, reply: str, session_id: Optional[str]) -> None:
+    def finish(self, ref: str, status: str, reply: str, session_id: Optional[str], proposal: Optional[dict] = None) -> None:
         with self._tx() as db:
             row = db.execute("SELECT * FROM request WHERE id=?", (_id(ref),)).fetchone()
             self._snapshot(db, row, status, reply)
-            self._append(db, row, "agent", reply, status=status, session_id=session_id or row["session_id"])
+            self._append(db, row, "agent", reply, status=status, session_id=session_id or row["session_id"],
+                         proposal=json.dumps(proposal) if proposal else None)
+
+    def transition(self, ref: str, expect: Set[str], new_status: str, reply: Optional[str] = None,
+                   run_id: Optional[str] = None, proposal=_KEEP) -> bool:
+        """Move a request to a new status, but only if it is in one of the `expect` statuses right now.
+        With `run_id` the run is recorded with what it ended with. Returns whether it moved."""
+        with self._tx() as db:
+            row = db.execute("SELECT * FROM request WHERE id=?", (_id(ref),)).fetchone()
+            if row is None or row["status"] not in expect:
+                return False
+            talk = json.loads(row["conversation"])
+            if reply is not None:
+                talk.append({"from": "agent", "text": reply})
+            changes = {"status": new_status, "conversation": json.dumps(talk), "updated_at": time.time()}
+            if proposal is not _KEEP:
+                changes["proposal"] = json.dumps(proposal) if proposal else None
+            if run_id:
+                changes["run_id"] = run_id
+                last = [m["text"] for m in talk if m["from"] == "agent"]
+                db.execute("INSERT INTO run (run_id, request_id, result) VALUES (?,?,?)",
+                           (run_id, row["id"], json.dumps({"status": new_status, "reply": reply or (last[-1] if last else ""),
+                                                          "conversation": talk})))
+            cols = ", ".join("%s=?" % k for k in changes)
+            db.execute("UPDATE request SET %s WHERE id=?" % cols, (*changes.values(), row["id"]))
+            return True
 
     def fail_running(self, message: str) -> int:
         with self._tx() as db:
@@ -127,4 +158,9 @@ class Store:
             for row in rows:
                 self._snapshot(db, row, "failed", message)
                 self._append(db, row, "agent", message, status="failed")
-        return len(rows)
+            applying = db.execute("SELECT * FROM request WHERE status='applying'").fetchall()
+            for row in applying:
+                self._append(db, row, "agent", "The server restarted while this change was being applied. It may or may not have "
+                                               "been applied: check the rows before asking again. It will not be run again "
+                                               "automatically.", status="needs_check", proposal=None)
+        return len(rows) + len(applying)

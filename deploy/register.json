@@ -1,7 +1,7 @@
 {
   "slug": "ace-tech-support",
   "name": "ACE Tech Support",
-  "purpose": "Answers the owner's questions about service.promaninfi.com from live data and code, using Claude Code. Stage 1 cannot change anything.",
+  "purpose": "Answers the owner's questions about service.promaninfi.com from live data and code, using Claude Code, and applies data fixes the owner approves.",
   "owner": "Prashant Kumar",
   "division": "ACE",
   "invocation": "http",
@@ -10,10 +10,10 @@
   "input_schema": {
     "type": "object",
     "properties": {
-      "action": { "type": "string", "title": "Action", "enum": ["new", "reply", "status"], "default": "new", "description": "new = ask something; reply = answer or follow up; status = look at a request" },
-      "ref": { "type": "string", "title": "Reference", "maxLength": 20, "description": "For reply and status, e.g. ACE-0007" },
+      "action": { "type": "string", "title": "Action", "enum": ["new", "reply", "status", "approve", "reject", "undo"], "default": "new", "description": "new = ask something; reply = answer or follow up; status = look at a request; approve = apply the change shown (Details = its code); reject = cancel it; undo = prepare the undo of an applied change (Details = part number, if there are several)" },
+      "ref": { "type": "string", "title": "Reference", "maxLength": 20, "description": "For everything except new, e.g. ACE-0007" },
       "title": { "type": "string", "title": "Title", "maxLength": 200, "description": "For new requests: one line" },
-      "body": { "type": "string", "title": "Details", "maxLength": 8000, "description": "Your question or reply" }
+      "body": { "type": "string", "title": "Details", "maxLength": 8000, "description": "Your question or reply; for approve, the approval code" }
     },
     "required": ["action"],
     "additionalProperties": false
@@ -31,5 +31,5 @@
   "approval_required": false,
   "timeout_seconds": 21600,
   "enabled": true,
-  "change_note": "Stage 1: questions only."
+  "change_note": "Stage 2: data fixes with approval."
 }

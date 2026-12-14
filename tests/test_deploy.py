@@ -95,7 +95,7 @@ class DeployTest(unittest.TestCase):
     def test_installer_checks_before_and_after(self):
         with open(os.path.join(DEPLOY, "install.sh")) as f:
             s = f.read()
-        for needed in ("import ensurepip", " git ", "claude --version", "--restricted", "--permission-prompts", "has_column_privilege"):
+        for needed in ("readwrite.sql", "rw-dsn", "ACE_RW_DSN_FILE", "test -r", "import ensurepip", " git ", "claude --version", "--restricted", "--permission-prompts", "has_column_privilege"):
             self.assertIn(needed, s)
 
     def test_no_secrets_in_deploy_files(self):

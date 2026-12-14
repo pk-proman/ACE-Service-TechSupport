@@ -67,6 +67,27 @@ The agent shows **Healthy** in the Hub within a minute.
 | 5 | | |
 | Ask for a change | refused, data unchanged? | |
 
+## Updating to a newer version (for example stage 2)
+1. On your Mac, copy the new version across:
+```bash
+git -C /Users/apple/Documents/Engineering/ace-tech-support archive HEAD | ssh root@200.97.178.54 'mkdir -p /opt/ace-tech-support && tar -x -C /opt/ace-tech-support'
+```
+2. On the server, run the installer again (same command as step 2). It keeps your settings and token, and adds anything new.
+3. On the server, send the new input form to the Hub (keeps the stored key):
+```bash
+bash /opt/ace-tech-support/deploy/hub-update.sh
+```
+
+## Data fixes (from stage 2)
+- Ask in the Hub as usual. When the agent proposes a change, its reply shows the rows before and after, the
+  exact SQL, and an approval code.
+- Apply it: Action `approve`, Reference `ACE-0001`, Details = the code. Cancel it: Action `reject`.
+- To change a proposal, use Action `reply`; the old code stops working.
+- After a change is applied, Action `undo` prepares the reverse, which you approve the same way.
+- If the rows changed since you saw them, nothing is written and you are told.
+- The login used for fixes can only change customers, sites, equipment, tickets (not status), contracts,
+  contract visits and region mapping, at most 50 rows each. It cannot delete or change structure.
+
 ## Day to day
 | Need | Command |
 |---|---|
