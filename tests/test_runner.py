@@ -53,6 +53,17 @@ class RunnerTest(unittest.TestCase):
             self.assertTrue(a.reply, mode)
         self.assertIn("usage limit", self.ask("limit").reply)
 
+    def test_proposal_carries_its_change(self):
+        change = {"op": "update", "table": "Customer", "match": {"id": 1}, "set": {"region": "EAST"}, "reason": "Moved"}
+        a = self.ask("proposal", FAKE_CHANGE=json.dumps(change))
+        self.assertEqual((a.status, a.change), ("proposal", change))
+        self.assertIsNone(self.ask().change)
+
+    def test_proposal_without_a_change_fails(self):
+        a = self.ask("proposal_without_change")
+        self.assertEqual(a.status, "failed")
+        self.assertIn("change", a.reply)
+
     def test_missing_command(self):
         self.config.claude_cmd = ["/nonexistent/claude"]
         self.assertEqual(self.ask().status, "failed")

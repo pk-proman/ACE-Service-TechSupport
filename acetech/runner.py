@@ -28,6 +28,7 @@ class Answer:
     status: str
     reply: str
     session_id: Optional[str] = None
+    change: Optional[dict] = None
 
 
 def redact(text: str) -> str:
@@ -46,7 +47,10 @@ def _read(returncode: int, stdout: str, stderr: str) -> Answer:
     out = data.get("structured_output")
     if (returncode == 0 and not data.get("is_error") and isinstance(out, dict)
             and out.get("status") in STATUSES and out.get("reply")):
-        return Answer(out["status"], str(out["reply"]), session)
+        change = out.get("change") if isinstance(out.get("change"), dict) else None
+        if out["status"] == "proposal" and change is None:
+            return Answer("failed", "Claude proposed a change without saying what it is. Ask again.", session)
+        return Answer(out["status"], str(out["reply"]), session, change)
     detail = str(data.get("result") or data.get("subtype") or stderr).strip()[:500]
     return Answer("failed", "Claude could not finish: %s" % (detail or "no answer returned"), session)
 

@@ -13,10 +13,25 @@ from typing import List, Optional
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUIDE = os.path.join(os.path.dirname(HERE), "guide", "portal-guide.md")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-STATUSES = ["answered", "needs_input", "out_of_scope"]
+STATUSES = ["answered", "needs_input", "out_of_scope", "proposal"]
 SCHEMA = {
     "type": "object",
-    "properties": {"status": {"enum": STATUSES}, "reply": {"type": "string"}},
+    "properties": {
+        "status": {"enum": STATUSES},
+        "reply": {"type": "string"},
+        "change": {
+            "type": "object",
+            "description": "Only with status proposal: one data change for the owner to approve.",
+            "properties": {
+                "op": {"enum": ["update", "insert"]},
+                "table": {"type": "string"},
+                "match": {"type": "object", "description": "column: value or list of values; empty for insert"},
+                "set": {"type": "object", "description": "column: new value"},
+                "reason": {"type": "string"},
+            },
+            "required": ["op", "table", "match", "set", "reason"],
+        },
+    },
     "required": ["status", "reply"],
 }
 

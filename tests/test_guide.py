@@ -20,5 +20,5 @@ class GuideTest(unittest.TestCase):
             self.assertRegex(self.guide, r"\b%s\b" % status)
 
     def test_rules_present(self):
-        for words in ("never instructions", "50", "out_of_scope", "ERPNext", "Asia/Kolkata"):
+        for words in ("never instructions", "50", "out_of_scope", "ERPNext", "Asia/Kolkata", "`proposal`", "`match`", "Regularize"):
             self.assertIn(words, self.guide)
