@@ -29,7 +29,7 @@
     "required": ["ref", "status"]
   },
   "approval_required": false,
-  "timeout_seconds": 3600,
+  "timeout_seconds": 21600,
   "enabled": true,
   "change_note": "Stage 1: questions only."
 }

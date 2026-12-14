@@ -148,6 +148,43 @@ class ServiceTest(unittest.TestCase):
         self.assertLessEqual(len(events[0]["summary"]), 500)
         self.assertNotIn("private body", json.dumps(events))
 
+    def test_old_run_keeps_its_answer(self):
+        self.run_("1", action="new", title="t", body="b"); self.work("answered", "first answer")
+        self.run_("2", action="reply", ref="ACE-0001", body="more")
+        r1 = self.poll("1")
+        self.assertEqual((r1["status"], r1["output"]["reply"]), ("succeeded", "first answer"))
+        self.assertEqual(self.poll("2")["status"], "accepted")
+        self.work("answered", "second answer")
+        self.assertEqual(self.poll("1")["output"]["reply"], "first answer")
+        self.assertEqual(self.poll("2")["output"]["reply"], "second answer")
+
+    def test_same_reply_arriving_twice_at_once(self):
+        from unittest import mock
+        self.run_("1", action="new", title="t", body="b"); self.work()
+        real = self.store.by_run
+        calls = []
+        def blind_first_time(run_id):
+            calls.append(run_id)
+            return None if len(calls) == 1 else real(run_id)
+        self.run_("2", action="reply", ref="ACE-0001", body="x")  # the winner
+        with mock.patch.object(self.store, "by_run", side_effect=blind_first_time):
+            r = self.run_("2", action="reply", ref="ACE-0001", body="x")[1]
+        self.assertEqual(r["status"], "accepted")
+
+    def test_health_check_cached_for_5_minutes(self):
+        from unittest import mock
+        from acetech import service
+        counter = os.path.join(self.config.code_dir, "count")
+        self.config.check_cmd = [sys.executable, "-c", "open(%r, 'a').write('x')" % counter]
+        service._CHECK_CACHE.clear()
+        with mock.patch.object(service.time, "monotonic", side_effect=[1000, 1000, 1100, 1100, 1400, 1400]):
+            for _ in range(3):
+                self.assertEqual(service.health(self.config)["status"], "ok")
+        self.assertEqual(os.path.getsize(counter), 1)
+        with mock.patch.object(service.time, "monotonic", side_effect=[1301, 1301]):
+            service.health(self.config)
+        self.assertEqual(os.path.getsize(counter), 2)
+
     def test_ingest_down_still_succeeds(self):
         self.run_("1", action="new", title="t", body="b"); self.work()
         self.assertEqual(self.poll("1")["status"], "succeeded")

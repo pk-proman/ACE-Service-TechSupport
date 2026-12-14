@@ -26,40 +26,17 @@ class RunnerTest(unittest.TestCase):
         a = self.ask()
         self.assertEqual((a.status, a.reply, a.session_id), ("answered", "There are 60.", "s-1"))
 
-    def test_resume_passed(self):
-        self.ask(session="s-0")
-        argv = self.seen()["argv"]
-        self.assertEqual(argv[argv.index("--resume") + 1], "s-0")
-
-    def test_flags(self):
+    def test_arguments_are_only_mode_and_session(self):
         self.ask(prompt="SECRET-QUESTION")
         s = self.seen()
-        argv = s["argv"]
-        joined = " ".join(argv)
-        self.assertNotIn("--bare", argv)
-        self.assertNotIn("bypassPermissions", joined)
-        self.assertNotIn("SECRET-QUESTION", joined)
+        self.assertEqual(s["argv"], ["ask"])
         self.assertEqual(s["stdin"], "SECRET-QUESTION")
         self.assertEqual(os.path.realpath(s["cwd"]), os.path.realpath(self.config.code_dir))
-        for flag, value in (("--tools", "Read,Grep,Glob"), ("--allowedTools", "Read,Grep,Glob,mcp__ace__query"),
-                            ("--permission-mode", "dontAsk"), ("--permission-prompts", "none")):
-            self.assertEqual(argv[argv.index(flag) + 1], value)
-        self.assertIn("--strict-mcp-config", argv)
-        self.assertIn("--restricted", argv)
-        self.assertNotIn("--setting-sources", argv)
-        self.assertEqual(list(json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]), ["ace"])
-
-    def test_guard_hook_fails_closed(self):
-        self.ask()
-        argv = self.seen()["argv"]
-        hook = json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"][0]
-        self.assertEqual(hook["matcher"], "*")
-        command = hook["hooks"][0]["command"]
-        def run(cmd):
-            return subprocess.run(["sh", "-c", cmd], input=json.dumps({"tool_name": "Bash", "tool_input": {}}),
-                                  text=True, capture_output=True, env={**os.environ, "ACE_CODE_DIR": self.config.code_dir}).returncode
-        self.assertEqual(run(command), 2)
-        self.assertEqual(run(command.replace("guard.py", "missing.py")), 2)
+        self.ask(session="s-0")
+        self.assertEqual(self.seen()["argv"], ["ask", "s-0"])
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "ok", "FAKE_RECORD": self.record}):
+            runner.ask(self.config, "q", None, mode="code", ref="ACE-0001")
+        self.assertEqual(self.seen()["argv"], ["code", "ACE-0001"])
 
     def test_api_keys_removed(self):
         self.ask(ANTHROPIC_API_KEY="k", ANTHROPIC_AUTH_TOKEN="a", CLAUDE_CODE_OAUTH_TOKEN="plan")

@@ -1,4 +1,4 @@
-import glob, os, re, subprocess, tempfile, unittest
+import glob, os, re, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPLOY = os.path.join(ROOT, "deploy")
@@ -62,7 +62,7 @@ class DeployTest(unittest.TestCase):
 
     def run_claude(self, *args):
         env = {"PATH": "/usr/bin:/bin", "ACE_CLAUDE_HOME": self.tmp, "ACE_PATH": self.tmp + ":/usr/bin:/bin",
-               "ANTHROPIC_API_KEY": "should-go", "ACE_CODE_ROOT": self.tmp}
+               "ANTHROPIC_API_KEY": "should-go", "ACE_CODE_ROOT": self.tmp, "ACE_LIB": ROOT, "ACE_PYTHON": sys.executable}
         return subprocess.run(["sh", os.path.join(DEPLOY, "run-claude"), *args], env=env, capture_output=True, text=True)
 
     def test_run_claude(self):
@@ -77,13 +77,20 @@ class DeployTest(unittest.TestCase):
         put(os.path.join(self.tmp, "claude"), '#!/bin/sh\nexit 0\n')
         os.chmod(os.path.join(self.tmp, "claude"), 0o755)
         self.assertEqual(self.run_claude("--check").returncode, 0)
-        put(os.path.join(self.tmp, "claude"), '#!/bin/sh\npwd -P\n')
-        self.assertEqual(self.run_claude("-p").stdout.strip(), os.path.realpath(self.tmp))
         put(os.path.join(self.tmp, "claude"),
-            '#!/bin/sh\necho "args=$* token=$CLAUDE_CODE_OAUTH_TOKEN dsn=$ACE_RO_DSN key=${ANTHROPIC_API_KEY:-none}"\n')
+            '#!/bin/sh\necho "pwd=$(pwd -P) token=$CLAUDE_CODE_OAUTH_TOKEN dsn=$ACE_RO_DSN key=${ANTHROPIC_API_KEY:-none} args=$*"\n')
+        r = self.run_claude("ask")
+        self.assertIn("pwd=" + os.path.realpath(self.tmp) + " token=plan-token dsn=postgresql://dsn key=none args=-p", r.stdout, r.stderr)
+        self.assertIn("--restricted", r.stdout)
+
+    def test_run_claude_takes_no_other_arguments(self):
+        put(os.path.join(self.tmp, ".claude-token"), "plan-token\n")
+        put(os.path.join(self.tmp, ".ace-ro-dsn"), "postgresql://dsn\n")
+        put(os.path.join(self.tmp, "claude"), '#!/bin/sh\ntouch "$0.ran"\n')
         os.chmod(os.path.join(self.tmp, "claude"), 0o755)
-        r = self.run_claude("-p", "--x")
-        self.assertEqual(r.stdout.strip(), "args=-p --x token=plan-token dsn=postgresql://dsn key=none", r.stderr)
+        for args in (("ask", "--dangerously-skip-permissions"), ("-p", "hi"), ("code", "../x"), ("ask", "x", "y"), ()):
+            self.assertNotEqual(self.run_claude(*args).returncode, 0, args)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "claude.ran")))
 
     def test_installer_checks_before_and_after(self):
         with open(os.path.join(DEPLOY, "install.sh")) as f:

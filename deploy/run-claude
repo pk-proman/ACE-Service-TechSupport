@@ -13,14 +13,27 @@ if [ "${1:-}" = "--check" ]; then
   (cd /tmp && claude --version) >/dev/null 2>&1 || { echo "Claude cannot be started by the aceclaude user"; exit 1; }
   exit 0
 fi
+# Claude is started only through launch.py, which fixes every option. The caller may say only:
+#   ask [session-uuid]    or    code <ACE-ref> [session-uuid]
+UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+ok=no
+case "${1:-}" in
+  ask) if [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && printf '%s' "$2" | grep -Eqx "$UUID"; }; then ok=yes; fi ;;
+  code) if { [ "$#" -eq 2 ] || [ "$#" -eq 3 ]; } && printf '%s' "$2" | grep -Eqx 'ACE-[0-9]{4,8}' \
+         && { [ "$#" -eq 2 ] || printf '%s' "$3" | grep -Eqx "$UUID"; }; then ok=yes; fi ;;
+esac
+[ "$ok" = yes ] || { echo "run-claude: not allowed" >&2; exit 2; }
+LIB="${ACE_LIB:-/usr/local/lib/ace-tech-support}"
+PY="${ACE_PYTHON:-$LIB/venv/bin/python}"
 CLAUDE_CODE_OAUTH_TOKEN="$(tr -d ' \r\n' < "$H/.claude-token")"
 ACE_RO_DSN="$(tr -d '\r\n' < "$H/.ace-ro-dsn")"
 ACE_CODE_DIR="${ACE_CODE_ROOT:-/var/lib/ace-tech-support/code}"
-export CLAUDE_CODE_OAUTH_TOKEN ACE_RO_DSN ACE_CODE_DIR
+DISABLE_AUTOUPDATER=1
+export CLAUDE_CODE_OAUTH_TOKEN ACE_RO_DSN ACE_CODE_DIR DISABLE_AUTOUPDATER
 # Only this user (and its group) can enter the code copy, so the folder is entered here.
 cd "$ACE_CODE_DIR" || { echo "the portal code copy is missing"; exit 1; }
 # The service cannot stop another user's process, so the time limit is enforced here too.
 if command -v timeout >/dev/null 2>&1; then
-  exec timeout -k 10 960 claude "$@"
+  exec timeout -k 10 960 "$PY" -I "$LIB/acetech/launch.py" "$@"
 fi
-exec claude "$@"
+exec "$PY" -I "$LIB/acetech/launch.py" "$@"

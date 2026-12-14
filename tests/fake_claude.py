@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Stands in for the claude command: records what it got, then behaves as FAKE_MODE says."""
 import json, os, sys, time
 

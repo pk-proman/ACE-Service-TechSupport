@@ -30,11 +30,16 @@ def _output(request: dict) -> dict:
             "conversation": request["conversation"]}
 
 
-def _state(run_id: str, request: dict) -> dict:
-    if request["status"] in ("queued", "running"):
+def _state(store: Store, run_id: str, request: dict) -> dict:
+    """The state of one run. A run that has ended keeps the answer it ended with."""
+    snap = store.run_result(run_id)
+    if snap:
+        out = {"ref": request["ref"], **snap}
+    elif request["status"] in ("queued", "running"):
         return {"status": "accepted", "externalId": run_id, "detail": "%s %s" % (request["ref"], request["status"])}
-    out = _output(request)
-    if request["status"] == "failed":
+    else:
+        out = _output(request)
+    if out["status"] == "failed":
         return {"status": "failed", "error": out["reply"], "output": out}
     return {"status": "succeeded", "output": out}
 
@@ -52,7 +57,7 @@ def handle_run(config: Config, store: Store, body: dict) -> dict:
         return _refused("Only the owner can use this agent.")
     known = store.by_run(run_id)
     if known:
-        return _state(run_id, known)
+        return _state(store, run_id, known)
     action = inp.get("action")
     if action not in NEEDS:
         return _refused("Choose New request, Reply or Status. Approvals arrive in a later stage.")
@@ -74,13 +79,35 @@ def handle_run(config: Config, store: Store, body: dict) -> dict:
             if action == "status":
                 return {"status": "succeeded", "output": _output(request)}
             if request["status"] in ("queued", "running"):
-                return _refused("%s is still running." % request["ref"])
+                first = store.by_run(run_id)  # this very run may have been accepted a moment ago
+                return _state(store, run_id, first) if first else _refused("%s is still running." % request["ref"])
             store.add_reply(request["ref"], run_id, fields["body"])
-    except sqlite3.IntegrityError:
-        pass  # the same run arrived twice at once; the first one counts
-    except ValueError:
+    except (sqlite3.IntegrityError, ValueError):
+        # The same run may have arrived twice at once: the first one counts.
+        first = store.by_run(run_id)
+        if first:
+            return _state(store, run_id, first)
         return _refused("%s is still running." % fields["ref"].upper())
-    return _state(run_id, store.by_run(run_id))
+    return _state(store, run_id, store.by_run(run_id))
+
+
+_CHECK_CACHE: dict = {}
+CHECK_SECONDS = 300
+
+
+def _cached_check(cmd: list) -> str:
+    """Run the setup check at most every 5 minutes: it goes through sudo, which logs every call."""
+    key, now = tuple(cmd), time.monotonic()
+    hit = _CHECK_CACHE.get(key)
+    if hit and now - hit[0] < CHECK_SECONDS:
+        return hit[1]
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+        problem = "" if done.returncode == 0 else (runner.redact((done.stdout + done.stderr).strip()[:200]) or "the setup check failed")
+    except (OSError, subprocess.TimeoutExpired):
+        problem = "the setup check could not run"
+    _CHECK_CACHE[key] = (now, problem)
+    return problem
 
 
 def health(config: Config) -> dict:
@@ -92,12 +119,9 @@ def health(config: Config) -> dict:
     if config.token_issued and (datetime.date.today() - config.token_issued).days > 351:
         problems.append("the Claude login token expires within two weeks")
     if config.check_cmd:
-        try:
-            done = subprocess.run(config.check_cmd, capture_output=True, text=True, timeout=8)
-            if done.returncode != 0:
-                problems.append(runner.redact((done.stdout + done.stderr).strip()[:200]) or "the setup check failed")
-        except (OSError, subprocess.TimeoutExpired):
-            problems.append("the setup check could not run")
+        problem = _cached_check(config.check_cmd)
+        if problem:
+            problems.append(problem)
     return {"status": "degraded" if problems else "ok", "version": VERSION, "detail": "; ".join(problems) or "ready"}
 
 
@@ -174,7 +198,7 @@ def make_server(config: Config, store: Store) -> ThreadingHTTPServer:
                 run_id = self.path[len(prefix):]
                 request = store.by_run(run_id)
                 if request:
-                    return self._send(200, _state(run_id, request))
+                    return self._send(200, _state(store, run_id, request))
             self._send(404, {"error": "not found"})
 
         def do_POST(self):

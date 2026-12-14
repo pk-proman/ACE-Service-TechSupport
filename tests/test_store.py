@@ -53,5 +53,6 @@ class StoreTest(unittest.TestCase):
 
     def test_config_defaults(self):
         c = Config.load({"ACE_OWNER_EMAIL": "Me@X.in", "ACE_HUB_TOKEN": "t", "ACE_TOKEN_ISSUED": "2026-12-06"})
-        self.assertEqual((c.owner_email, c.bind_port, c.claude_timeout, c.claude_cmd), ("me@x.in", 8089, 900, ["claude"]))
+        self.assertEqual((c.owner_email, c.bind_port, c.claude_timeout), ("me@x.in", 8089, 900))
+        self.assertTrue(c.claude_cmd[-1].endswith("launch.py"))
         self.assertEqual(c.token_issued.isoformat(), "2026-12-06")

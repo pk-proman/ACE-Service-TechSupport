@@ -1,8 +1,13 @@
 """Settings, all from the environment."""
 import datetime
+import os
 import shlex
+import sys
 from dataclasses import dataclass
 from typing import List, Mapping, Optional
+
+
+DEFAULT_CLAUDE_CMD = [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "launch.py")]
 
 
 @dataclass
@@ -36,7 +41,7 @@ class Config:
             bind_port=int(env.get("ACE_BIND_PORT", "8089")),
             db_path=env.get("ACE_DB_PATH", "requests.db"),
             code_dir=env.get("ACE_CODE_DIR", "code"),
-            claude_cmd=shlex.split(env.get("ACE_CLAUDE_CMD", "claude")),
+            claude_cmd=shlex.split(env["ACE_CLAUDE_CMD"]) if env.get("ACE_CLAUDE_CMD") else DEFAULT_CLAUDE_CMD,
             claude_timeout=int(env.get("ACE_CLAUDE_TIMEOUT", "900")),
             token_issued=datetime.date.fromisoformat(issued) if issued else None,
             check_cmd=shlex.split(env.get("ACE_CHECK_CMD", "")),
