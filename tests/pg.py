@@ -5,6 +5,7 @@ import subprocess
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADMIN = "postgresql://postgres@127.0.0.1:55432/"
 RO_DSN = "postgresql://ace_tech_ro:test-only@127.0.0.1:55432/acetest"
+RW_DSN = "postgresql://ace_tech_rw:test-only-rw@127.0.0.1:55432/acetest"
 
 
 def psql(db, *args, sql=None):
@@ -14,6 +15,7 @@ def psql(db, *args, sql=None):
 
 def build():
     psql("postgres", sql="DROP DATABASE IF EXISTS acetest WITH (FORCE); CREATE DATABASE acetest;")
-    for path, extra in (("tests/fixtures/portal.sql", []), ("deploy/readonly.sql", ["-v", "ro_password=test-only"])):
+    for path, extra in (("tests/fixtures/portal.sql", []), ("deploy/readonly.sql", ["-v", "ro_password=test-only"]),
+                        ("deploy/readwrite.sql", ["-v", "rw_password=test-only-rw"])):
         with open(os.path.join(ROOT, path)) as f:
             psql("acetest", *extra, sql=f.read())

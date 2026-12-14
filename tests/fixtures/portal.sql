@@ -11,3 +11,4 @@ CREATE TABLE "Ticket" (id text PRIMARY KEY, "ticketNo" text, status text, subjec
   "createdAt" timestamptz DEFAULT now(), "updatedAt" timestamptz NOT NULL);
 INSERT INTO "Ticket" (id, "ticketNo", status, subject, "updatedAt") VALUES ('t-1', 'T-1', 'OPEN', 'Noise', now());
 CREATE TABLE "NoId" (code text, v int);
+CREATE TABLE "AuditLog" (id serial PRIMARY KEY, note text);

@@ -44,8 +44,8 @@ class QueryTest(unittest.TestCase):
         self.assertEqual(pg.psql("acetest", "-tA", sql='select count(*) from "Customer" where name=\'x\';').strip(), "0")
 
     def test_grants_survive_a_missing_table_and_never_half_apply(self):
-        sql = open(os.path.join(pg.ROOT, "deploy", "readonly.sql")).read()
-        fixture = open(os.path.join(pg.ROOT, "tests", "fixtures", "portal.sql")).read()
+        with open(os.path.join(pg.ROOT, "deploy", "readonly.sql")) as f, open(os.path.join(pg.ROOT, "tests", "fixtures", "portal.sql")) as g:
+            sql, fixture = f.read(), g.read()
         dsn = pg.RO_DSN.replace("/acetest", "/acepartial")
         def fresh():
             pg.psql("postgres", sql="DROP DATABASE IF EXISTS acepartial WITH (FORCE); CREATE DATABASE acepartial;")
