@@ -102,6 +102,19 @@ class PrepareTest(unittest.TestCase):
         c2, _ = prepare(pg.RO_DSN, c)
         self.assertEqual(c2, c)  # preparing a prepared change changes nothing
 
+    def test_an_insert_cannot_pick_an_id_the_database_chooses(self):
+        with self.assertRaisesRegex(Refused, "chosen by the database"):
+            prepare(pg.RO_DSN, {"op": "insert", "table": "Customer", "match": {}, "set": {"id": 999, "name": "X"}, "reason": "New"})
+        c, _ = prepare(pg.RO_DSN, {"op": "insert", "table": "CustomerSite", "match": {}, "set": {"id": "my-own-id", "siteName": "X"}, "reason": "New"})
+        self.assertEqual(c["set"]["id"], "my-own-id")
+
+    def test_exact_rows_keep_long_text_the_preview_shortens(self):
+        self.addCleanup(pg.psql, "acetest", sql="update \"Customer\" set name = 'Customer 1' where id = 1;")
+        pg.psql("acetest", sql="update \"Customer\" set name = repeat('a', 2100) where id = 1;")
+        c, p = prepare(pg.RO_DSN, upd(match={"id": 1}))
+        self.assertEqual(len(p.exact_before[0]["name"]), 2100)
+        self.assertLess(len(p.rows_before[0]["name"]), 2100)
+
     def test_numeric_id_is_left_to_the_database(self):
         c, p = prepare(pg.RO_DSN, {"op": "insert", "table": "Customer", "match": {}, "set": {"name": "New"}, "reason": "New customer"})
         self.assertNotIn("id", c["set"])

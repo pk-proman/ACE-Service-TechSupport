@@ -13,7 +13,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import runner
-from .changes import Refused, code_of, prepare
+from .changes import Refused, code_of, prepare, validate
 from .execute import apply, undo_of
 from .config import Config
 from .store import Store
@@ -65,9 +65,15 @@ def _clip(v, width=60) -> str:
     return text if len(text) <= width else text[:width - 1] + "…"
 
 
+def _one_line(text: str, limit: int) -> str:
+    return " ".join(str(text).split())[:limit]
+
+
 def render_proposal(ref: str, why: str, change: dict, preview, code: str, undo: list) -> str:
+    """Everything the owner decides on is generated here, from the change itself. Claude's own words
+    come last, on one line, so they cannot pass for the preview."""
     n = len(preview.rows_after)
-    lines = ["Proposed change %s: %s" % (ref, why), "", "Table %s, %d row(s). Reason: %s" % (change["table"], n, change["reason"]), ""]
+    lines = ["Proposed change %s" % ref, "", "Table %s, %d row(s)." % (change["table"], n), ""]
     if change["op"] == "update":
         lines.append("Before → after (changed columns only):")
         for old, new in zip(preview.rows_before, preview.rows_after):
@@ -76,13 +82,26 @@ def render_proposal(ref: str, why: str, change: dict, preview, code: str, undo: 
     else:
         lines.append("New row: " + "; ".join("%s = %s" % (c, _clip(v)) for c, v in change["set"].items()))
     lines += ["", "SQL that will run:", preview.sql_text, ""]
-    lines.append("After approval an undo is available." if undo else "There is no automatic undo for a new row.")
+    lines.append("After approval an undo is available." if undo else
+                 "There is no automatic undo for this change; the old values are kept in the request's backup.")
     lines += ["", "To apply: Action approve, Reference %s, Details %s" % (ref, code),
-              "To cancel: Action reject, Reference %s" % ref, "To change it: Action reply, Reference %s." % ref]
+              "To cancel: Action reject, Reference %s" % ref, "To change it: Action reply, Reference %s." % ref, "",
+              "Reason given: %s" % _one_line(change["reason"], 500), "Claude's note: %s" % _one_line(why, 600)]
     return "\n".join(lines)
 
 
-def _proposal(config: Config, ref: str, why: str, change: dict):
+def _undo_parts(change: dict, before: list) -> list:
+    """Undo changes that can be shown and applied exactly, or none at all."""
+    parts = undo_of(change, before)
+    try:
+        for u in parts:
+            validate(u)
+    except Refused:
+        return []  # a value is too long or too complex to put back exactly
+    return parts
+
+
+def _proposal(config: Config, ref: str, why: str, change: dict, kind: str = "change"):
     """(status, reply, proposal) for a change Claude has proposed or an undo."""
     dsn = _rw_dsn(config)
     if not dsn:
@@ -92,19 +111,21 @@ def _proposal(config: Config, ref: str, why: str, change: dict):
     except Refused as e:
         return "needs_input", "That change is not allowed or cannot be shown safely: %s" % e, None
     except Exception as e:
-        return "failed", "The change could not be checked (%s)." % type(e).__name__, None
+        return "needs_input", "The change could not be checked: %s" % runner.redact(str(e).strip()[:300]), None
     code = code_of(final)
-    undo = undo_of(final, preview.rows_before)
-    proposal = {"change": final, "code": code, "before": preview.rows_before, "undo": undo}
+    undo = _undo_parts(final, preview.exact_before) if kind == "change" else []
+    proposal = {"change": final, "code": code, "before": preview.exact_before, "undo": undo, "kind": kind}
     return "awaiting_approval", render_proposal(ref, why, final, preview, code, undo), proposal
 
 
-def _after_apply(change: dict, undo: list, ref: str, message: str, after: list, parts: list = None) -> str:
+def _after_apply(change: dict, undo: list, ref: str, message: str, after: list, kind: str = "change", parts: int = 0) -> str:
     lines = [message]
-    if parts:
-        lines.append("To undo another part of the original change: Action undo, Reference %s, Details 1 to %d." % (ref, len(parts)))
+    if kind == "undo":
+        lines.append("To undo another part of the original change: Action undo, Reference %s, Details 1 to %d." % (ref, parts))
     elif change["op"] == "insert":
         lines.append("There is no automatic undo for a new row (new row id: %s)." % (after[0].get("id") if after else "unknown"))
+    elif not undo:
+        lines.append("There is no automatic undo for this change; the old values are kept in the request's backup.")
     elif len(undo) == 1:
         lines.append("To undo: Action undo, Reference %s, then approve the code it shows." % ref)
     else:
@@ -124,16 +145,23 @@ def _approve(config: Config, store: Store, run_id: str, request: dict, code: str
         return _refused("Data fixes are not set up on this server yet.")
     if not store.transition(ref, {"awaiting_approval"}, "applying"):
         return _refused("%s is not waiting for approval." % ref)
+    kind = proposal.get("kind", "change")
+    log_id = store.log_change(ref, run_id, proposal["change"], proposal["before"], kind)  # the backup, before anything is written
     try:
         result = apply(dsn, proposal["change"], proposal["before"])
     except Exception as e:
+        store.log_outcome(log_id, "needs_check")
         store.transition(ref, {"applying"}, "needs_check", "The change may or may not have been applied (%s). Check the rows "
                          "before asking again. It will not be run again automatically." % type(e).__name__, run_id, None)
         return _state(store, run_id, store.get(ref))
     if result.ok:
-        store.transition(ref, {"applying"}, "done", _after_apply(proposal["change"], proposal["undo"], ref, result.message, result.after, proposal.get("origin_undo")),
-                         run_id, {**proposal, "applied": True})
+        store.log_outcome(log_id, "done", result.after)
+        base = _last_applied(store, ref)
+        parts = len(_undo_parts(base["change"], base["before"])) if base else 0
+        store.transition(ref, {"applying"}, "done", _after_apply(proposal["change"], proposal["undo"], ref, result.message,
+                                                                result.after, kind, parts), run_id, None)
     else:
+        store.log_outcome(log_id, "refused")
         store.transition(ref, {"applying"}, "needs_input", result.message, run_id, None)
     return _state(store, run_id, store.get(ref))
 
@@ -144,23 +172,31 @@ def _reject(store: Store, run_id: str, request: dict) -> dict:
     return _state(store, run_id, store.get(request["ref"]))
 
 
+def _last_applied(store: Store, ref: str):
+    done = [e for e in store.change_log(ref) if e["kind"] == "change" and e["outcome"] == "done"]
+    return done[-1] if done else None
+
+
 def _undo(config: Config, store: Store, run_id: str, request: dict, part: str) -> dict:
-    ref, proposal = request["ref"], request["proposal"]
-    # An undo is numbered against the original change, also after one of its parts has been applied.
-    parts = (proposal or {}).get("origin_undo") or (proposal or {}).get("undo")
-    if request["status"] != "done" or not proposal or not proposal.get("applied") or not parts:
-        return _refused("%s has no applied change that can be undone." % ref)
+    """An undo is numbered against the last applied change, whatever has happened to the request since."""
+    ref = request["ref"]
+    base = _last_applied(store, ref)
+    parts = _undo_parts(base["change"], base["before"]) if base else []
+    if not parts:
+        return _refused("%s has no applied change that can be undone automatically." % ref)
     try:
         index = int(part or "1")
-        change = parts[index - 1]
         if index < 1:
             raise IndexError
+        change = parts[index - 1]
     except (ValueError, IndexError):
         return _refused("Choose a part of the undo from 1 to %d." % len(parts))
-    status, reply, new = _proposal(config, ref, "undo part %d of %d" % (index, len(parts)), change)
+    status, reply, new = _proposal(config, ref, "undo part %d of %d" % (index, len(parts)), change, "undo")
     if status != "awaiting_approval":
         return _refused(reply)
-    store.transition(ref, {"done"}, "awaiting_approval", reply, run_id, {**new, "origin_undo": parts})
+    allowed = {"answered", "needs_input", "out_of_scope", "done", "rejected", "failed", "needs_check"}
+    if not store.transition(ref, allowed, "awaiting_approval", reply, run_id, new):
+        return _refused("%s is busy (status: %s)." % (ref, request["status"]))
     return _state(store, run_id, store.get(ref))
 
 

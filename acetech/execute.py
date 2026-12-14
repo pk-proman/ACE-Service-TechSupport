@@ -7,8 +7,7 @@ import psycopg
 from psycopg import sql
 
 from . import runner
-from .changes import MAX_ROWS, _where, columns, statement
-from .querytool import _plain
+from .changes import MAX_ROWS, _where, columns, exact_rows, statement
 
 
 @dataclass
@@ -19,8 +18,8 @@ class Result:
 
 
 def _norm(rows: List[dict]) -> List[dict]:
-    """Rows as the owner saw them: plain values, after a trip through JSON."""
-    return json.loads(json.dumps([{k: _plain(v) for k, v in r.items()} for r in rows], default=str))
+    """Rows as plain values, never shortened, after a trip through JSON (as they were stored)."""
+    return json.loads(json.dumps(exact_rows(rows), default=str))
 
 
 def _fetch(cur) -> List[dict]:

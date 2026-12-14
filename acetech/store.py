@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS request (
   id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL, title TEXT NOT NULL,
   run_id TEXT NOT NULL, session_id TEXT, pending TEXT NOT NULL,
   conversation TEXT NOT NULL, updated_at REAL NOT NULL, proposal TEXT);
+CREATE TABLE IF NOT EXISTS change_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, request_id INTEGER NOT NULL, run_id TEXT, kind TEXT NOT NULL,
+  change TEXT NOT NULL, rows_before TEXT NOT NULL, rows_after TEXT, outcome TEXT NOT NULL, at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS run (run_id TEXT PRIMARY KEY, request_id INTEGER NOT NULL, result TEXT);
 """
 
@@ -120,6 +123,24 @@ class Store:
         with self._db() as db:
             row = db.execute("SELECT result FROM run WHERE run_id=?", (run_id,)).fetchone()
         return json.loads(row["result"]) if row and row["result"] else None
+
+    def log_change(self, ref: str, run_id: str, change: dict, rows_before: list, kind: str = "change") -> int:
+        """The backup: written before a change is applied, and never deleted or overwritten."""
+        with self._tx() as db:
+            return db.execute("INSERT INTO change_log (request_id, run_id, kind, change, rows_before, outcome, at) VALUES (?,?,?,?,?,?,?)",
+                              (_id(ref), run_id, kind, json.dumps(change), json.dumps(rows_before), "applying", time.time())).lastrowid
+
+    def log_outcome(self, log_id: int, outcome: str, rows_after: Optional[list] = None) -> None:
+        with self._tx() as db:
+            db.execute("UPDATE change_log SET outcome=?, rows_after=? WHERE id=?",
+                       (outcome, json.dumps(rows_after) if rows_after is not None else None, log_id))
+
+    def change_log(self, ref: str) -> list:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM change_log WHERE request_id=? ORDER BY id", (_id(ref),)).fetchall()
+        return [{"id": r["id"], "run_id": r["run_id"], "kind": r["kind"], "change": json.loads(r["change"]),
+                 "before": json.loads(r["rows_before"]), "after": json.loads(r["rows_after"]) if r["rows_after"] else None,
+                 "outcome": r["outcome"]} for r in rows]
 
     def finish(self, ref: str, status: str, reply: str, session_id: Optional[str], proposal: Optional[dict] = None) -> None:
         with self._tx() as db:

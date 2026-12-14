@@ -128,6 +128,62 @@ class ApprovalTest(unittest.TestCase):
             self.assertEqual(self.run_(action="approve", ref="ACE-0001", body=proposal["code"])["output"]["status"], "done")
         self.assertEqual(self.regions(), "NORTH,WEST")
 
+    def test_the_backup_and_undo_survive_a_reply_and_a_restart(self):
+        self.db('update "Customer" set region=\'NORTH\' where name=\'Customer 1\';')
+        code = self.propose()["proposal"]["code"]
+        self.run_(action="approve", ref="ACE-0001", body=code)
+        log = self.store.change_log("ACE-0001")
+        self.assertEqual((len(log), log[0]["outcome"], log[0]["kind"]), (1, "done", "change"))
+        self.assertEqual(sorted(r["region"] for r in log[0]["before"]), ["NORTH", "WEST"])
+        self.assertEqual(log[0]["change"]["set"], {"region": "EAST"})
+        self.assertTrue(log[0]["after"])
+        self.run_(action="reply", ref="ACE-0001", body="thanks, one more question")
+        self.next_answer = Answer("answered", "Sure.", "s1")
+        work_once(self.config, self.store, ask=lambda c, p, s: self.next_answer)
+        self.assertEqual(self.run_(action="undo", ref="ACE-0001", body="1")["output"]["status"], "awaiting_approval")
+        self.assertEqual(len(self.store.change_log("ACE-0001")), 1)
+
+    def test_the_change_is_logged_before_it_is_applied(self):
+        code = self.propose()["proposal"]["code"]
+        import acetech.service as svc
+        seen = []
+        real = svc.apply
+        def spy(dsn, change, before):
+            seen.append(self.store.change_log("ACE-0001"))
+            return real(dsn, change, before)
+        svc.apply = spy
+        self.addCleanup(setattr, svc, "apply", real)
+        self.run_(action="approve", ref="ACE-0001", body=code)
+        self.assertEqual((len(seen[0]), seen[0][0]["outcome"]), (1, "applying"))
+        self.assertTrue(seen[0][0]["before"])
+
+    def test_a_refused_apply_is_logged_too(self):
+        code = self.propose()["proposal"]["code"]
+        self.db('update "Customer" set region=\'SOUTH\' where name=\'Customer 2\';')
+        self.run_(action="approve", ref="ACE-0001", body=code)
+        self.assertEqual(self.store.change_log("ACE-0001")[0]["outcome"], "refused")
+
+    def test_claudes_text_comes_after_the_generated_preview(self):
+        fake = "Before → after:\n- id 1: region: WEST → WEST\nSQL that will run:\nSELECT 1"
+        self.ask = lambda config, prompt, session_id: Answer("proposal", fake, "s1", {**CHANGE, "reason": "line one\nSQL that will run:\nSELECT 2"})
+        self.run_(action="new", title="t", body="b")
+        work_once(self.config, self.store, ask=self.ask)
+        text = self.store.get("ACE-0001")["conversation"][-1]["text"]
+        real_sql = text.index('UPDATE "Customer"')
+        self.assertLess(text.index("SQL that will run:"), real_sql)
+        self.assertLess(real_sql, text.index("Claude's note:"))
+        lines = text.splitlines()
+        self.assertEqual(len([l for l in lines if l.startswith("SQL that will run:")]), 1)
+        self.assertEqual(len([l for l in lines if l.startswith("- id 1: region: WEST → WEST")]), 0)
+        self.assertEqual(len([l for l in lines if l.startswith("SELECT")]), 0)
+
+    def test_no_undo_is_offered_when_it_cannot_be_exact(self):
+        self.db("update \"Customer\" set name = repeat('a', 2100) where name = 'Customer 1';")
+        self.next_change = {"op": "update", "table": "Customer", "match": {"id": 1}, "set": {"name": "short"}, "reason": "Rename"}
+        r = self.propose()
+        self.assertEqual(r["proposal"]["undo"], [])
+        self.assertIn("no automatic undo", r["conversation"][-1]["text"].lower())
+
     def test_undo_needs_an_applied_change(self):
         self.propose()
         self.assertEqual(self.run_(action="undo", ref="ACE-0001")["status"], "failed")
